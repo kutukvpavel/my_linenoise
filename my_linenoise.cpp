@@ -76,7 +76,7 @@
  * the width with the TIOCGWINSZ ioctl fails
  *
  * DSR (Device Status Report)
- *    Sequence: ESC [ 6 n
+ *    Sequence: ESC [ 6 n (actually ESC [ 5 n is also used !!!)
  *    Effect: reports the current cusor position as ESC [ n ; m R
  *            where n is the row and m is the column
  *
@@ -132,6 +132,9 @@
 #define LINENOISE_MINIMAL_MAX_LINE 64
 #define LINENOISE_COMMAND_MAX_LEN 32
 #define LINENOISE_PASTE_KEY_DELAY 30 /* Delay, in milliseconds, between two characters being pasted from clipboard */
+
+namespace my
+{
 
 static linenoiseCompletionCallback *completionCallback = NULL;
 static linenoiseHintsCallback *hintsCallback = NULL;
@@ -466,10 +469,10 @@ void linenoiseAddCompletion(linenoiseCompletions *lc, const char *str) {
     size_t len = strlen(str);
     char *copy, **cvec;
 
-    copy = malloc(len+1);
+    copy = (char*)malloc(len+1);
     if (copy == NULL) return;
     memcpy(copy,str,len+1);
-    cvec = realloc(lc->cvec,sizeof(char*)*(lc->len+1));
+    cvec = (char**)realloc(lc->cvec,sizeof(char*)*(lc->len+1));
     if (cvec == NULL) {
         free(copy);
         return;
@@ -495,11 +498,11 @@ static void abInit(struct abuf *ab) {
 }
 
 static void abAppend(struct abuf *ab, const char *s, int len) {
-    char *new = realloc(ab->b,ab->len+len);
+    char *_new = (char*)realloc(ab->b,ab->len+len);
 
-    if (new == NULL) return;
-    memcpy(new+ab->len,s,len);
-    ab->b = new;
+    if (_new == NULL) return;
+    memcpy(_new+ab->len,s,len);
+    ab->b = _new;
     ab->len += len;
 }
 
@@ -1072,8 +1075,7 @@ int linenoiseProbe(void) {
     /* Switch to non-blocking mode */
     int stdin_fileno = fileno(stdin);
     int flags = fcntl(stdin_fileno, F_GETFL);
-    flags |= O_NONBLOCK;
-    int res = fcntl(stdin_fileno, F_SETFL, flags);
+    int res = fcntl(stdin_fileno, F_SETFL, flags | O_NONBLOCK);
     if (res != 0) {
         return -1;
     }
@@ -1100,7 +1102,6 @@ int linenoiseProbe(void) {
         read_bytes += cb;
     }
     /* Restore old mode */
-    flags &= ~O_NONBLOCK;
     res = fcntl(stdin_fileno, F_SETFL, flags);
     if (res != 0) {
         return -1;
@@ -1127,13 +1128,14 @@ static int linenoiseRaw(char *buf, size_t buflen, const char *prompt) {
 
 static int linenoiseDumb(char* buf, size_t buflen, const char* prompt) {
     /* dumb terminal, fall back to fgets */
+    int in_fn = fileno(stdin);
     fputs(prompt, stdout);
     flushWrite();
     size_t count = 0;
     while (count < buflen) {
-        int c;
-        int n = read(fileno(stdin), &c, 1);
-        if (n < 0) break;
+        char c;
+        int n = read(in_fn, &c, 1);
+        if (n <= 0) break;
         if (c == '\n') {
             break;
         } else if (c == BACKSPACE || c == CTRL_H) {
@@ -1178,7 +1180,7 @@ static void sanitize(char* src) {
 
 /* The high level function that is the main API of the linenoise library. */
 char *linenoise(const char *prompt) {
-    char *buf = calloc(1, max_cmdline_length);
+    char *buf = (char*)calloc(1, max_cmdline_length);
     int count = 0;
     if (buf == NULL) {
         return NULL;
@@ -1234,7 +1236,7 @@ int linenoiseHistoryAdd(const char *line) {
 
     /* Initialization on first call. */
     if (history == NULL) {
-        history = malloc(sizeof(char*)*history_max_len);
+        history = (char**)malloc(sizeof(char*)*history_max_len);
         if (history == NULL) return 0;
         memset(history,0,(sizeof(char*)*history_max_len));
     }
@@ -1261,14 +1263,14 @@ int linenoiseHistoryAdd(const char *line) {
  * just the latest 'len' elements if the new history length value is smaller
  * than the amount of items already inside the history. */
 int linenoiseHistorySetMaxLen(int len) {
-    char **new;
+    char **_new;
 
     if (len < 1) return 0;
     if (history) {
         int tocopy = history_len;
 
-        new = malloc(sizeof(char*)*len);
-        if (new == NULL) return 0;
+        _new = (char**)malloc(sizeof(char*)*len);
+        if (_new == NULL) return 0;
 
         /* If we can't copy everything, free the elements we'll not use. */
         if (len < tocopy) {
@@ -1277,10 +1279,10 @@ int linenoiseHistorySetMaxLen(int len) {
             for (j = 0; j < tocopy-len; j++) free(history[j]);
             tocopy = len;
         }
-        memset(new,0,sizeof(char*)*len);
-        memcpy(new,history+(history_len-tocopy), sizeof(char*)*tocopy);
+        memset(_new,0,sizeof(char*)*len);
+        memcpy(_new,history+(history_len-tocopy), sizeof(char*)*tocopy);
         free(history);
-        history = new;
+        history = _new;
     }
     history_max_len = len;
     if (history_len > history_max_len)
@@ -1313,7 +1315,7 @@ int linenoiseHistoryLoad(const char *filename) {
         return -1;
     }
 
-    char *buf = calloc(1, max_cmdline_length);
+    char *buf = (char*)calloc(1, max_cmdline_length);
     if (buf == NULL) {
         fclose(fp);
         return -1;
@@ -1344,3 +1346,5 @@ int linenoiseSetMaxLineLen(size_t len) {
     max_cmdline_length = len;
     return 0;
 }
+
+} //namesp my_linenoise
